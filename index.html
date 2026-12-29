@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https:; base-uri 'none'; form-action 'none'">
+<title>SpikeUp — Administration</title>
+<!--
+  Espace administrateur SpikeUp, SÉPARÉ de l'application publique :
+  ce fichier n'est jamais inclus dans le bundle de l'app (dossier admin/
+  à la racine du dépôt, hors src/ et hors export Expo).
+  Il ne contient aucun secret : l'URL du projet et la clé publique
+  (anon / publishable) sont saisies par Jimmy et gardées dans le
+  navigateur (localStorage). Ne JAMAIS saisir la clé service_role ici :
+  la page la refuse. La seule autorité est côté serveur (app_admins,
+  is_app_admin(), RLS et RPC admin_* de
+  supabase/migration-admin-signalements-push.sql).
+  Hébergement : voir admin/README.md. Ne pas publier ce lien dans l'app.
+-->
+<style>
+  :root { --bleu:#123a8f; --bleu2:#1b56c9; --jaune:#ffc61a; --fond:#f4f6fb;
+          --surface:#fff; --texte:#16233f; --doux:#5a6a8a; --bordure:#d9e1f2;
+          --rouge:#c62828; --vert:#1e7d32; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--fond); color: var(--texte); }
+  header { background: var(--bleu); color:#fff; padding: 14px 20px;
+           display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  header h1 { font-size:20px; margin:0; }
+  header .jaune { color: var(--jaune); }
+  header .spacer { flex:1; }
+  main { max-width: 980px; margin: 0 auto; padding: 18px 14px 60px; }
+  .carte { background: var(--surface); border:1px solid var(--bordure);
+           border-radius:16px; padding:16px; margin-top:14px; }
+  h2 { font-size:17px; margin:0 0 10px; }
+  label { display:block; font-size:13px; font-weight:700; margin:10px 0 4px; }
+  input, select, textarea { width:100%; padding:10px; border:1px solid var(--bordure);
+           border-radius:10px; font-size:15px; background:#fff; color:var(--texte); }
+  textarea { min-height:64px; }
+  button { border:0; border-radius:999px; padding:9px 16px; font-size:14px;
+           font-weight:800; cursor:pointer; background:var(--bleu2); color:#fff; }
+  button.secondaire { background:#e8eefc; color:var(--bleu); }
+  button.danger { background:var(--rouge); }
+  button.vert { background:var(--vert); }
+  button:disabled { opacity:.5; cursor:default; }
+  .rangee { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .rangee > * { flex: 1 1 auto; }
+  .rangee button { flex: 0 0 auto; }
+  .note { font-size:13px; color:var(--doux); line-height:1.5; }
+  .message { border-radius:12px; padding:11px 14px; margin-top:14px; font-size:14px;
+             display:none; white-space:pre-wrap; }
+  .message.ok { display:block; background:#e5f4e7; color:var(--vert); }
+  .message.erreur { display:block; background:#fde8e8; color:var(--rouge); }
+  .message.info { display:block; background:#e8eefc; color:var(--bleu); }
+  .ligne { border-top:1px solid var(--bordure); padding:12px 0; }
+  .ligne:first-of-type { border-top:0; }
+  .titre-ligne { font-weight:800; font-size:15px; }
+  .detail { font-size:13px; color:var(--doux); line-height:1.55; margin-top:3px;
+            white-space:pre-wrap; word-break:break-word; }
+  .pastille { display:inline-block; border-radius:999px; padding:2px 10px;
+              font-size:12px; font-weight:800; background:#e8eefc; color:var(--bleu); }
+  .pastille.attente { background:#fff3cd; color:#7a5b00; }
+  .pastille.ok { background:#e5f4e7; color:var(--vert); }
+  .pastille.ko { background:#fde8e8; color:var(--rouge); }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:9px; }
+  .vide { color:var(--doux); font-size:14px; padding:8px 0; }
+  .cache { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🏐 Spike<span class="jaune">Up</span> — Administration</h1>
+  <div class="spacer"></div>
+  <span id="qui" class="note" style="color:#dbe6ff"></span>
+  <button id="btn-deconnexion" class="secondaire cache" type="button">Se déconnecter</button>
+</header>
+
+<main>
+  <div id="message" class="message" role="status"></div>
+
+  <!-- Configuration + connexion -->
+  <section id="bloc-connexion" class="carte">
+    <h2>Connexion administrateur</h2>
+    <p class="note">
+      Page séparée, réservée à Jimmy. Renseigne l’URL du projet Supabase et la clé
+      <strong>publique</strong> (anon / publishable, Project Settings &gt; API), puis connecte-toi
+      avec ton compte SpikeUp habituel. Le serveur vérifie ensuite que ton compte est bien
+      administrateur : sans ce droit, cette page ne peut rien lire ni modifier.
+      Ne saisis <strong>jamais</strong> la clé service_role ici.
+    </p>
+    <label for="cfg-url">URL du projet Supabase</label>
+    <input id="cfg-url" type="url" value="https://aajlofbmhxocgmdljcbu.supabase.co" autocomplete="off">
+    <label for="cfg-cle">Clé publique (anon / publishable)</label>
+    <input id="cfg-cle" type="text" value="sb_publishable_jMrzdtTrQhh047z4Is3mBQ_IZ6QYr-U" autocomplete="off">
+    <label for="email">E-mail du compte SpikeUp</label>
+    <input id="email" type="email" autocomplete="username">
+    <label for="motdepasse">Mot de passe</label>
+    <input id="motdepasse" type="password" autocomplete="current-password">
+    <div class="actions">
+      <button id="btn-connexion" type="button">Se connecter</button>
+    </div>
+  </section>
+
+  <div id="bloc-admin" class="cache">
+    <!-- Organisateurs -->
+    <section class="carte">
+      <h2>🛡️ Organisateurs</h2>
+      <div class="rangee">
+        <select id="filtre-organisateurs" aria-label="Filtre statut organisateur">
+          <option value="pending" selected>En attente de vérification</option>
+          <option value="verified">Vérifiés</option>
+          <option value="rejected">Refusés</option>
+          <option value="">Tous</option>
+        </select>
+        <button id="btn-organisateurs" class="secondaire" type="button">Actualiser</button>
+      </div>
+      <div id="liste-organisateurs"><p class="vide">Chargement…</p></div>
+    </section>
+
+    <!-- Signalements -->
+    <section class="carte">
+      <h2>🚩 Signalements</h2>
+      <div class="rangee">
+        <select id="filtre-signalements" aria-label="Filtre statut signalement">
+          <option value="" selected>Tous</option>
+          <option value="nouveau">Nouveaux</option>
+          <option value="en_cours">En cours</option>
+          <option value="traite">Traités</option>
+          <option value="rejete">Rejetés</option>
+        </select>
+        <button id="btn-signalements" class="secondaire" type="button">Actualiser</button>
+      </div>
+      <div id="liste-signalements"><p class="vide">Chargement…</p></div>
+    </section>
+
+    <!-- Tournois -->
+    <section class="carte">
+      <h2>🏐 Modération des tournois</h2>
+      <div class="rangee">
+        <select id="filtre-tournois" aria-label="Filtre statut tournoi">
+          <option value="published" selected>Publiés</option>
+          <option value="draft">Brouillons</option>
+          <option value="cancelled">Annulés</option>
+          <option value="">Tous</option>
+        </select>
+        <input id="recherche-tournois" type="search" placeholder="Rechercher (titre, ville, club)…">
+        <button id="btn-tournois" class="secondaire" type="button">Actualiser</button>
+      </div>
+      <div id="liste-tournois"><p class="vide">Chargement…</p></div>
+    </section>
+
+    <!-- Journal -->
+    <section class="carte">
+      <h2>🧾 Journal des actions admin</h2>
+      <div class="actions">
+        <button id="btn-journal" class="secondaire" type="button">Actualiser</button>
+      </div>
+      <div id="liste-journal"><p class="vide">Chargement…</p></div>
+    </section>
+  </div>
+</main>
+
+<script>
+'use strict';
+// ---------- État ----------
+const $ = (id) => document.getElementById(id);
+let session = null; // {access_token, refresh_token, expires_at}
+try { session = JSON.parse(sessionStorage.getItem('spikeup-admin-session') || 'null'); } catch (e) { session = null; }
+
+function config() {
+  return {
+    url: $('cfg-url').value.trim().replace(/\/+$/, ''),
+    cle: $('cfg-cle').value.trim(),
+  };
+}
+function restaurerConfig() {
+  try {
+    const cfg = JSON.parse(localStorage.getItem('spikeup-admin-config') || 'null');
+    if (cfg) { $('cfg-url').value = cfg.url || ''; $('cfg-cle').value = cfg.cle || ''; }
+  } catch (e) { /* ignore */ }
+}
+function sauverConfig() {
+  const cfg = config();
+  localStorage.setItem('spikeup-admin-config', JSON.stringify(cfg));
+}
+function sauverSession() {
+  if (session) sessionStorage.setItem('spikeup-admin-session', JSON.stringify(session));
+  else sessionStorage.removeItem('spikeup-admin-session');
+}
+
+// ---------- Affichage ----------
+function message(texte, type) {
+  const el = $('message');
+  el.textContent = texte || '';
+  el.className = 'message' + (texte ? ' ' + (type || 'info') : '');
+  if (texte) window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function esc(valeur) {
+  return String(valeur ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+function dateFr(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? String(iso)
+    : d.toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
+}
+function pastilleStatut(statut) {
+  const classe = { pending: 'attente', nouveau: 'attente', en_cours: 'attente',
+    verified: 'ok', traite: 'ok', published: 'ok',
+    rejected: 'ko', rejete: 'ko', cancelled: 'ko' }[statut] || '';
+  const libelle = { pending: 'En attente', verified: 'Vérifié', rejected: 'Refusé',
+    nouveau: 'Nouveau', en_cours: 'En cours', traite: 'Traité', rejete: 'Rejeté',
+    draft: 'Brouillon', published: 'Publié', cancelled: 'Annulé' }[statut] || statut;
+  return '<span class="pastille ' + classe + '">' + esc(libelle) + '</span>';
+}
+
+// ---------- Appels Supabase (REST, clé publique + session) ----------
+function cleEstServiceRole(cle) {
+  // Refuse toute clé JWT dont le rôle est service_role.
+  const parties = cle.split('.');
+  if (parties.length !== 3) return false;
+  try {
+    const charge = JSON.parse(atob(parties[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return charge.role === 'service_role';
+  } catch (e) { return false; }
+}
+function verifierConfig() {
+  const cfg = config();
+  if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(cfg.url)) {
+    throw new Error('URL Supabase à configurer : https://VOTRE-PROJET.supabase.co (Project Settings > API).');
+  }
+  if (!cfg.cle) throw new Error('Clé publique (anon / publishable) à configurer.');
+  if (cleEstServiceRole(cfg.cle)) {
+    throw new Error('Cette clé est la clé service_role : elle ne doit jamais être saisie ici. Utilise la clé publique anon / publishable.');
+  }
+  return cfg;
+}
+async function appelAuth(chemin, corps) {
+  const cfg = verifierConfig();
+  const res = await fetch(cfg.url + chemin, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: cfg.cle },
+    body: JSON.stringify(corps),
+  });
+  const donnees = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(donnees.error_description || donnees.msg || donnees.message
+      || ('Erreur de connexion (HTTP ' + res.status + ').'));
+  }
+  return donnees;
+}
+async function rafraichirSession() {
+  if (!session?.refresh_token) return false;
+  try {
+    const donnees = await appelAuth('/auth/v1/token?grant_type=refresh_token',
+      { refresh_token: session.refresh_token });
+    session = { access_token: donnees.access_token, refresh_token: donnees.refresh_token,
+                expires_at: Date.now() + (donnees.expires_in || 3600) * 1000 };
+    sauverSession();
+    return true;
+  } catch (e) { return false; }
+}
+async function rpc(nom, args) {
+  const cfg = verifierConfig();
+  if (!session?.access_token) throw new Error('Non connecté.');
+  if (session.expires_at && session.expires_at < Date.now() + 30000) {
+    await rafraichirSession();
+  }
+  const res = await fetch(cfg.url + '/rest/v1/rpc/' + nom, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: cfg.cle,
+      Authorization: 'Bearer ' + session.access_token,
+    },
+    body: JSON.stringify(args || {}),
+  });
+  const donnees = await res.json().catch(() => null);
+  if (res.status === 401 && await rafraichirSession()) return rpc(nom, args);
+  if (!res.ok) {
+    throw new Error((donnees && (donnees.message || donnees.hint))
+      || ('Erreur serveur (HTTP ' + res.status + '). La migration admin est-elle installée ?'));
+  }
+  return donnees;
+}
+
+// ---------- Connexion ----------
+async function connexion() {
+  message('');
+  $('btn-connexion').disabled = true;
+  try {
+    verifierConfig();
+    sauverConfig();
+    const donnees = await appelAuth('/auth/v1/token?grant_type=password', {
+      email: $('email').value.trim(),
+      password: $('motdepasse').value,
+    });
+    session = { access_token: donnees.access_token, refresh_token: donnees.refresh_token,
+                expires_at: Date.now() + (donnees.expires_in || 3600) * 1000 };
+    sauverSession();
+    $('motdepasse').value = '';
+    await entrerSiAdmin();
+  } catch (e) {
+    message(e.message, 'erreur');
+  } finally {
+    $('btn-connexion').disabled = false;
+  }
+}
+async function entrerSiAdmin() {
+  const qui = await rpc('admin_whoami', {});
+  if (!qui) {
+    session = null; sauverSession();
+    afficherConnecte(false);
+    message('Ce compte n’est pas administrateur SpikeUp. Aucun accès.', 'erreur');
+    return;
+  }
+  $('qui').textContent = 'Administrateur (' + qui.role + ')';
+  afficherConnecte(true);
+  message('Connecté. Les listes ci-dessous viennent du serveur.', 'ok');
+  await Promise.all([chargerOrganisateurs(), chargerSignalements(),
+                     chargerTournois(), chargerJournal()]);
+}
+function afficherConnecte(oui) {
+  $('bloc-connexion').classList.toggle('cache', oui);
+  $('bloc-admin').classList.toggle('cache', !oui);
+  $('btn-deconnexion').classList.toggle('cache', !oui);
+  if (!oui) $('qui').textContent = '';
+}
+async function deconnexion() {
+  try {
+    const cfg = config();
+    if (session?.access_token && cfg.url) {
+      await fetch(cfg.url + '/auth/v1/logout', {
+        method: 'POST',
+        headers: { apikey: cfg.cle, Authorization: 'Bearer ' + session.access_token },
+      });
+    }
+  } catch (e) { /* ignore */ }
+  session = null; sauverSession();
+  afficherConnecte(false);
+  message('Déconnecté.', 'info');
+}
+
+// ---------- Organisateurs ----------
+async function chargerOrganisateurs() {
+  const statut = $('filtre-organisateurs').value || null;
+  const liste = await rpc('admin_list_organizers', { p_status: statut });
+  const zone = $('liste-organisateurs');
+  if (!liste.length) { zone.innerHTML = '<p class="vide">Aucun organisateur dans ce filtre.</p>'; return; }
+  zone.innerHTML = liste.map((o) => `
+    <div class="ligne">
+      <div class="titre-ligne">${esc(o.club_name)} ${pastilleStatut(o.status)}</div>
+      <div class="detail">Association : ${esc(o.association_name)} · Responsable : ${esc(o.organizer_name)}
+Téléphone : ${esc(o.responsible_phone)}${o.rna_or_siret ? ' · RNA/SIRET : ' + esc(o.rna_or_siret) : ''}
+Compte : ${esc(o.account_email || '—')} · Demande du ${esc(dateFr(o.created_at))}
+Tournois : ${esc(o.tournaments_total)} au total, ${esc(o.tournaments_published)} publié(s)</div>
+      <div class="actions">
+        ${o.status !== 'verified' ? `<button type="button" class="vert" data-decision="verified" data-user="${esc(o.user_id)}" data-club="${esc(o.club_name)}">✅ Vérifier</button>` : ''}
+        ${o.status !== 'rejected' ? `<button type="button" class="danger" data-decision="rejected" data-user="${esc(o.user_id)}" data-club="${esc(o.club_name)}">Refuser</button>` : ''}
+        ${o.status !== 'pending' ? `<button type="button" class="secondaire" data-decision="pending" data-user="${esc(o.user_id)}" data-club="${esc(o.club_name)}">Remettre en attente</button>` : ''}
+      </div>
+    </div>`).join('');
+  zone.querySelectorAll('button[data-decision]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const decision = btn.dataset.decision;
+      let motif = null;
+      if (decision === 'rejected') {
+        motif = window.prompt('Motif du refus pour ' + btn.dataset.club
+          + ' (visible par l’organisateur, ses tournois publiés repasseront en brouillon) :', '');
+        if (motif === null) return;
+      } else if (!window.confirm('Confirmer pour ' + btn.dataset.club + ' ?')) return;
+      try {
+        const r = await rpc('admin_decide_organizer',
+          { p_user_id: btn.dataset.user, p_decision: decision, p_reason: motif });
+        message('Décision enregistrée : ' + btn.dataset.club + ' → ' + decision
+          + (r.unpublished_tournaments ? ' (' + r.unpublished_tournaments + ' tournoi(s) dépublié(s))' : '') + '.', 'ok');
+        await Promise.all([chargerOrganisateurs(), chargerTournois(), chargerJournal()]);
+      } catch (e) { message(e.message, 'erreur'); }
+    });
+  });
+}
+
+// ---------- Signalements ----------
+async function chargerSignalements() {
+  const statut = $('filtre-signalements').value || null;
+  const liste = await rpc('admin_list_reports', { p_status: statut });
+  const zone = $('liste-signalements');
+  if (!liste.length) { zone.innerHTML = '<p class="vide">Aucun signalement dans ce filtre.</p>'; return; }
+  zone.innerHTML = liste.map((r) => `
+    <div class="ligne">
+      <div class="titre-ligne">${esc(r.category)} ${pastilleStatut(r.status)}</div>
+      <div class="detail">${esc(r.message)}
+Par : ${esc(r.reporter_email || r.reporter_id)} · ${esc(dateFr(r.created_at))}${r.tournament_title
+        ? '\nTournoi : ' + esc(r.tournament_title) + ' (' + esc(r.tournament_status) + ')'
+          + (r.tournament_organizer_club ? ' · ' + esc(r.tournament_organizer_club) : '') : ''}${r.admin_note
+        ? '\nNote admin : ' + esc(r.admin_note) : ''}</div>
+      <div class="actions">
+        ${r.status !== 'en_cours' ? `<button type="button" class="secondaire" data-report="${esc(r.id)}" data-status="en_cours">En cours</button>` : ''}
+        ${r.status !== 'traite' ? `<button type="button" class="vert" data-report="${esc(r.id)}" data-status="traite">✅ Traité</button>` : ''}
+        ${r.status !== 'rejete' ? `<button type="button" class="danger" data-report="${esc(r.id)}" data-status="rejete">Rejeter</button>` : ''}
+      </div>
+    </div>`).join('');
+  zone.querySelectorAll('button[data-report]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const note = window.prompt('Note interne (optionnel) :', '');
+      if (note === null) return;
+      try {
+        await rpc('admin_update_report',
+          { p_report_id: btn.dataset.report, p_status: btn.dataset.status, p_admin_note: note || null });
+        message('Signalement mis à jour.', 'ok');
+        await Promise.all([chargerSignalements(), chargerJournal()]);
+      } catch (e) { message(e.message, 'erreur'); }
+    });
+  });
+}
+
+// ---------- Tournois ----------
+async function chargerTournois() {
+  const statut = $('filtre-tournois').value || null;
+  const recherche = $('recherche-tournois').value.trim() || null;
+  const liste = await rpc('admin_list_tournaments', { p_status: statut, p_search: recherche });
+  const zone = $('liste-tournois');
+  if (!liste.length) { zone.innerHTML = '<p class="vide">Aucun tournoi dans ce filtre.</p>'; return; }
+  zone.innerHTML = liste.map((t) => `
+    <div class="ligne">
+      <div class="titre-ligne">${esc(t.title)} ${pastilleStatut(t.status)}</div>
+      <div class="detail">${esc(t.city)} (${esc(t.department)}) · ${esc(dateFr(t.starts_at))}
+Organisateur : ${esc(t.organizer_club || '—')} · ${esc(t.organizer_name || '')}
+${esc(t.active_registrations)} préinscription(s) active(s) / ${esc(t.capacity_teams)} équipes${t.open_reports
+        ? ' · 🚩 ' + esc(t.open_reports) + ' signalement(s) ouvert(s)' : ''}</div>
+      <div class="actions">
+        ${t.status === 'published' ? `<button type="button" class="secondaire" data-tournoi="${esc(t.id)}" data-action="unpublish" data-titre="${esc(t.title)}">Dépublier</button>` : ''}
+        ${t.status !== 'cancelled' ? `<button type="button" class="danger" data-tournoi="${esc(t.id)}" data-action="cancel" data-titre="${esc(t.title)}">Annuler le tournoi</button>` : ''}
+        ${t.status !== 'published' ? `<button type="button" class="vert" data-tournoi="${esc(t.id)}" data-action="republish" data-titre="${esc(t.title)}">Republier</button>` : ''}
+      </div>
+    </div>`).join('');
+  zone.querySelectorAll('button[data-tournoi]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const action = btn.dataset.action;
+      const libelle = { unpublish: 'dépublier', cancel: 'annuler', republish: 'republier' }[action];
+      const motif = window.prompt('Motif pour ' + libelle + ' « ' + btn.dataset.titre
+        + ' » (les équipes concernées seront prévenues) :', '');
+      if (motif === null) return;
+      try {
+        await rpc('admin_moderate_tournament',
+          { p_tournament_id: btn.dataset.tournoi, p_action: action, p_reason: motif || null });
+        message('Tournoi « ' + btn.dataset.titre + ' » : ' + libelle + ' fait.', 'ok');
+        await Promise.all([chargerTournois(), chargerJournal()]);
+      } catch (e) { message(e.message, 'erreur'); }
+    });
+  });
+}
+
+// ---------- Journal ----------
+async function chargerJournal() {
+  const liste = await rpc('admin_audit_list', { p_limit: 100 });
+  const zone = $('liste-journal');
+  if (!liste.length) { zone.innerHTML = '<p class="vide">Aucune action admin pour le moment.</p>'; return; }
+  zone.innerHTML = liste.map((l) => `
+    <div class="ligne">
+      <div class="titre-ligne">${esc(l.action)} · ${esc(l.target_type)}</div>
+      <div class="detail">${esc(dateFr(l.created_at))} · cible ${esc(l.target_id || '—')}
+${esc(JSON.stringify(l.details || {}))}</div>
+    </div>`).join('');
+}
+
+// ---------- Démarrage ----------
+restaurerConfig();
+$('btn-connexion').addEventListener('click', connexion);
+$('btn-deconnexion').addEventListener('click', deconnexion);
+$('motdepasse').addEventListener('keydown', (e) => { if (e.key === 'Enter') connexion(); });
+$('btn-organisateurs').addEventListener('click', () => chargerOrganisateurs().catch((e) => message(e.message, 'erreur')));
+$('filtre-organisateurs').addEventListener('change', () => chargerOrganisateurs().catch((e) => message(e.message, 'erreur')));
+$('btn-signalements').addEventListener('click', () => chargerSignalements().catch((e) => message(e.message, 'erreur')));
+$('filtre-signalements').addEventListener('change', () => chargerSignalements().catch((e) => message(e.message, 'erreur')));
+$('btn-tournois').addEventListener('click', () => chargerTournois().catch((e) => message(e.message, 'erreur')));
+$('filtre-tournois').addEventListener('change', () => chargerTournois().catch((e) => message(e.message, 'erreur')));
+$('recherche-tournois').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') chargerTournois().catch((err) => message(err.message, 'erreur'));
+});
+$('btn-journal').addEventListener('click', () => chargerJournal().catch((e) => message(e.message, 'erreur')));
+
+if (session?.access_token) {
+  entrerSiAdmin().catch(() => { afficherConnecte(false); });
+}
+</script>
+</body>
+</html>
